@@ -1,0 +1,1262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Data Import Workspace</title>
+  <meta name="description" content="Multi-source Excel importer for Statement, Deposit, and Scrap data." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0b0e14;
+      --surface: #141721;
+      --surface2: #1c202e;
+      --border: #2a2f3e;
+      --accent-statement: #6c63ff;
+      --accent-deposit: #00d4aa;
+      --accent-scrap: #ff4d6d;
+      --text: #e8eaf6;
+      --text-muted: #8b8fa8;
+      --radius: 12px;
+      --shadow: 0 10px 40px rgba(0,0,0,0.5);
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 30px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* ── Header ── */
+    .header h1 {
+      font-size: 1.8rem;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      background: linear-gradient(to right, #fff, var(--text-muted));
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    /* ── Import Grid ── */
+    .import-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+    }
+
+    .drop-card {
+      background: var(--surface);
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 28px 20px;
+      text-align: center;
+      position: relative;
+      transition: all 0.3s ease;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+    .drop-card:hover {
+      border-color: var(--color);
+      background: rgba(255,255,255,0.02);
+      transform: translateY(-3px);
+      box-shadow: 0 8px 20px -8px var(--color);
+    }
+    .drop-card.has-data {
+      border-style: solid;
+      border-color: var(--color);
+    }
+    .drop-card input {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      cursor: pointer;
+    }
+    .drop-card .icon { font-size: 2rem; }
+    .drop-card h3 {
+      font-size: 0.85rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1.2px;
+      color: var(--color);
+    }
+    .drop-card .status { font-size: 0.78rem; color: var(--text-muted); }
+    .drop-card .file-name {
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: var(--text);
+      max-width: 90%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .card-statement { --color: var(--accent-statement); }
+    .card-deposit   { --color: var(--accent-deposit); }
+    .card-scrap     { --color: var(--accent-scrap); }
+
+    /* ── Nav Tabs ── */
+    .workspace-nav {
+      display: none;
+      background: var(--surface);
+      padding: 5px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      align-self: flex-start;
+      gap: 4px;
+    }
+    .workspace-nav.visible { display: flex; }
+    .nav-btn {
+      padding: 8px 22px;
+      border-radius: 6px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: 'Inter', sans-serif;
+      font-weight: 600;
+      font-size: 0.83rem;
+      cursor: pointer;
+      transition: all 0.2s;
+      position: relative;
+    }
+    .nav-btn:hover { color: var(--text); }
+    .nav-btn.active {
+      background: var(--surface2);
+      color: var(--text);
+    }
+    .nav-btn[data-type="statement"].active { color: var(--accent-statement); }
+    .nav-btn[data-type="deposit"].active   { color: var(--accent-deposit); }
+    .nav-btn[data-type="scrap"].active     { color: var(--accent-scrap); }
+    .nav-badge {
+      display: inline-block;
+      margin-left: 6px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 0.65rem;
+      font-weight: 700;
+      background: var(--surface2);
+      color: var(--text-muted);
+    }
+    .nav-btn.active .nav-badge { background: rgba(255,255,255,0.08); }
+
+    /* ── Controls ── */
+    .controls-row {
+      display: none;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .controls-row.visible { display: flex; }
+
+    .search-box { flex: 1; min-width: 200px; }
+    .search-box input {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 14px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.85rem;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+    .search-box input:focus { border-color: var(--accent-statement); }
+    .search-box input::placeholder { color: var(--text-muted); }
+
+    .multi-search-box {
+      display: none;
+      width: 100%;
+      margin-top: 10px;
+    }
+    .multi-search-box.visible { display: block; }
+    .multi-search-box textarea {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.85rem;
+      outline: none;
+      min-height: 80px;
+      resize: vertical;
+      transition: border-color 0.2s;
+    }
+    .multi-search-box textarea:focus { border-color: var(--accent-statement); }
+    .multi-search-box label {
+      display: block;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    /* Rows-per-page select */
+    .rows-select-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+    .rows-select-wrap select {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.83rem;
+      outline: none;
+      cursor: pointer;
+      transition: border-color 0.2s;
+    }
+    .rows-select-wrap select:focus { border-color: var(--accent-statement); }
+
+    .action-btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .action-btn:hover:not(:disabled) {
+      border-color: var(--accent-statement);
+      color: #fff;
+    }
+    .action-btn:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+
+    /* ── Table Container ── */
+    .table-container {
+      display: none;
+      background: var(--surface);
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      box-shadow: var(--shadow);
+      flex-direction: column;
+    }
+    .table-container.visible { display: flex; }
+
+    .table-meta {
+      padding: 11px 18px;
+      background: var(--surface2);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.82rem;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .table-meta .label { font-weight: 600; }
+    .table-meta .count { color: var(--text-muted); }
+
+    .table-scroll {
+      overflow: auto;
+      max-height: 470px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.81rem;
+    }
+    thead th {
+      position: sticky;
+      top: 0;
+      background: #1c202e;
+      padding: 11px 14px;
+      text-align: left;
+      font-weight: 600;
+      color: var(--text-muted);
+      border-bottom: 2px solid var(--border);
+      white-space: nowrap;
+      z-index: 10;
+    }
+    tbody td {
+      padding: 9px 14px;
+      border-bottom: 1px solid rgba(42,47,62,0.6);
+      color: var(--text);
+      white-space: nowrap;
+      max-width: 280px;
+      overflow: visible; /* Changed to allow relative children to pop out */
+      position: relative;
+    }
+    .cell-wrapper {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      width: 100%;
+    }
+    tbody td:hover .cell-wrapper {
+      position: absolute;
+      top: 50%;
+      left: 10px;
+      transform: translateY(-50%);
+      background: var(--surface2);
+      padding: 12px 16px;
+      z-index: 1000;
+      width: max-content;
+      max-width: 500px;
+      white-space: normal;
+      word-break: break-all;
+      border: 1px solid var(--accent-statement);
+      border-radius: 6px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+      color: #fff;
+    }
+    tbody tr:hover { background: rgba(255,255,255,0.025); }
+    tbody tr:nth-child(even) { background: rgba(255,255,255,0.012); }
+    tbody tr:nth-child(even):hover { background: rgba(255,255,255,0.03); }
+
+    .highlight {
+      background: rgba(108,99,255,0.3);
+      border-radius: 2px;
+      padding: 0 1px;
+    }
+
+    /* ── Pagination ── */
+    .pagination {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .page-info { font-size: 0.8rem; color: var(--text-muted); }
+    .page-btns { display: flex; gap: 4px; flex-wrap: wrap; }
+
+    .page-btn {
+      min-width: 34px;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .page-btn:hover:not(:disabled) { border-color: #6c63ff; color: var(--text); }
+    .page-btn.active { background: #6c63ff; border-color: #6c63ff; color: #fff; font-weight: 700; }
+    .page-btn:disabled { opacity: 0.3; cursor: default; }
+    .page-btn.deposit.active { background: var(--accent-deposit); border-color: var(--accent-deposit); color: #000; }
+    .page-btn.scrap.active   { background: var(--accent-scrap); border-color: var(--accent-scrap); color: #fff; }
+
+    /* ── Loading ── */
+    .loading-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(11,14,20,0.85);
+      backdrop-filter: blur(4px);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .loading-overlay.active { display: flex; }
+    .spinner {
+      width: 42px; height: 42px;
+      border: 3px solid var(--border);
+      border-top-color: #6c63ff;
+      border-radius: 50%;
+      animation: spin 0.75s linear infinite;
+    }
+    .loading-overlay span { color: var(--text-muted); font-size: 0.85rem; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Empty ── */
+    .empty-placeholder {
+      padding: 80px 20px;
+      text-align: center;
+      color: var(--text-muted);
+    }
+    .empty-placeholder .icon { font-size: 2.5rem; margin-bottom: 12px; }
+
+    /* Column copyable */
+    thead th { cursor: pointer; position: relative; }
+    thead th:hover { background: var(--surface2); color: #fff; }
+    thead th:active { background: var(--border); }
+    thead th::after {
+      content: '📋';
+      position: absolute;
+      right: 6px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 0.7rem;
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+    thead th:hover::after { opacity: 0.6; }
+  </style>
+</head>
+<body>
+
+  <div class="loading-overlay" id="loading">
+    <div class="spinner"></div>
+    <span>Parsing file…</span>
+  </div>
+
+  <header class="header">
+    <h1>Data Workspace</h1>
+  </header>
+
+  <!-- Import Cards -->
+  <div class="import-grid">
+    <div class="drop-card card-statement" id="drop-statement">
+      <input type="file" data-type="statement" accept=".xlsx,.xls,.csv" multiple />
+      <div class="icon">📊</div>
+      <h3>Statement</h3>
+      <div class="status" id="status-statement">Click or drag file here</div>
+      <div class="file-name" id="name-statement"></div>
+    </div>
+
+    <div class="drop-card card-deposit" id="drop-deposit">
+      <input type="file" data-type="deposit" accept=".xlsx,.xls,.csv" />
+      <div class="icon">💰</div>
+      <h3>Deposit</h3>
+      <div class="status" id="status-deposit">Click or drag file here</div>
+      <div class="file-name" id="name-deposit"></div>
+    </div>
+
+    <div class="drop-card card-scrap" id="drop-scrap">
+      <input type="file" data-type="scrap" accept=".xlsx,.xls,.csv" />
+      <div class="icon">♻️</div>
+      <h3>Scrap</h3>
+      <div class="status" id="status-scrap">Click or drag file here</div>
+      <div class="file-name" id="name-scrap"></div>
+    </div>
+  </div>
+
+  <!-- Navigation Tabs -->
+  <nav class="workspace-nav" id="workspaceNav">
+    <button class="nav-btn" data-type="statement">📊 Statement<span class="nav-badge" id="badge-statement">—</span></button>
+    <button class="nav-btn" data-type="statementMissing">📊 Statement (No SCRAP + Col9 &gt; 0)<span class="nav-badge" id="badge-statementMissing">—</span></button>
+    <button class="nav-btn" data-type="statementMultiSearch">📊 Multi-Search Col 5<span class="nav-badge" id="badge-statementMultiSearch">—</span></button>
+    <button class="nav-btn" data-type="deposit">💰 Deposit<span class="nav-badge" id="badge-deposit">—</span></button>
+    <button class="nav-btn" data-type="scrap">♻️ Scrap<span class="nav-badge" id="badge-scrap">—</span></button>
+  </nav>
+
+  <!-- Controls Row -->
+  <div class="controls-row" id="controlsRow">
+    <div class="search-box">
+      <input type="text" id="searchInput" placeholder="🔍  Search all columns…" />
+    </div>
+    <div class="rows-select-wrap">
+      <span>Rows per page</span>
+      <select id="rowsPerPage">
+        <option value="50" selected>50</option>
+        <option value="100">100</option>
+        <option value="300">300</option>
+      </select>
+    </div>
+    <button id="copyAllBtn" class="action-btn" type="button" title="Copy all rows in this view" style="display:none;">Copy All</button>
+  </div>
+
+  <div class="multi-search-box" id="multiSearchBox">
+    <label for="multiSearchInput">Search multiple data in 5th Column (paste list, separated by line or comma)</label>
+    <textarea id="multiSearchInput" placeholder="Enter search terms here..."></textarea>
+  </div>
+
+  <!-- Table -->
+  <div class="table-container" id="tableContainer">
+    <div class="table-meta">
+      <span class="label" id="viewLabel">STATEMENT</span>
+      <span class="count" id="rowCount">0 rows</span>
+    </div>
+    <div class="table-scroll">
+      <table id="dataTable">
+        <thead id="tableHead"></thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+    </div>
+    <div class="pagination" id="paginationBar">
+      <span class="page-info" id="pageInfo">—</span>
+      <div class="page-btns" id="pageBtns"></div>
+    </div>
+  </div>
+
+  <!-- Empty placeholder -->
+  <div class="empty-placeholder" id="emptyPlaceholder">
+    <div class="icon">📂</div>
+    <div>Import a file above to view its data</div>
+  </div>
+
+  <script>
+    // ── State ──
+    const TYPES = ['statement', 'deposit', 'scrap'];
+    const FILTERED_STATEMENT_TYPE = 'statementMissing';
+    const store = {
+      statement: { data: null, fileName: '', currentPage: 1 },
+      deposit:   { data: null, fileName: '', currentPage: 1 },
+      scrap:     { data: null, fileName: '', currentPage: 1 },
+      statementMissing: { data: null, fileName: '', currentPage: 1 },
+      statementMultiSearch: { data: null, fileName: '', currentPage: 1 }
+    };
+    const STATEMENT_SCRAP_RESULT_HEADER = 'SCRAP Col 8 Result';
+    const STATEMENT_DEPOSIT_RESULT_HEADER = 'Deposit Col 6 Result';
+    const STATEMENT_DEPOSIT_COL3_RESULT_HEADER = 'Deposit Col 3 Result';
+    let activeType = null;
+
+    // ── DOM ──
+    const loadingEl   = document.getElementById('loading');
+    const workspaceNav= document.getElementById('workspaceNav');
+    const controlsRow = document.getElementById('controlsRow');
+    const tableContainer = document.getElementById('tableContainer');
+    const emptyPlaceholder = document.getElementById('emptyPlaceholder');
+    const tableHead   = document.getElementById('tableHead');
+    const tableBody   = document.getElementById('tableBody');
+    const rowCount    = document.getElementById('rowCount');
+    const viewLabel   = document.getElementById('viewLabel');
+    const searchInput = document.getElementById('searchInput');
+    const rowsPerPage = document.getElementById('rowsPerPage');
+    const pageInfo    = document.getElementById('pageInfo');
+    const pageBtns    = document.getElementById('pageBtns');
+    const copyAllBtn  = document.getElementById('copyAllBtn');
+    const multiSearchBox = document.getElementById('multiSearchBox');
+    const multiSearchInput = document.getElementById('multiSearchInput');
+
+    // ── File Input Handlers ──
+    document.querySelectorAll('input[type="file"]').forEach(input => {
+      input.addEventListener('change', async e => {
+        const files = Array.from(e.target.files || []);
+        if (files.length === 0) return;
+        const type = input.dataset.type;
+        loadingEl.classList.add('active');
+        try {
+          const isStatementMulti = type === 'statement' && files.length > 1;
+          const fileOrFiles = isStatementMulti ? files : files[0];
+          const data = await parseFileInputData(fileOrFiles, type);
+          store[type].data = data;
+          store[type].fileName = isStatementMulti
+            ? `${files.length} files combined`
+            : files[0].name;
+          store[type].currentPage = 1;
+          applyStatementLookups();
+          updateCard(type, store[type].fileName, data.length - 1);
+          workspaceNav.classList.add('visible');
+          activeType = type;
+          renderAll();
+        } catch(err) {
+          alert('Error: ' + err.message);
+        } finally {
+          loadingEl.classList.remove('active');
+          e.target.value = '';
+        }
+      });
+    });
+
+    // Drag & drop on each card
+    TYPES.forEach(type => {
+      const card = document.getElementById(`drop-${type}`);
+      card.addEventListener('dragover', e => { e.preventDefault(); card.style.borderColor = ''; });
+      card.addEventListener('dragleave', () => {});
+      card.addEventListener('drop', async e => {
+        e.preventDefault();
+        const files = Array.from(e.dataTransfer.files || []);
+        if (files.length === 0) return;
+        loadingEl.classList.add('active');
+        try {
+          const isStatementMulti = type === 'statement' && files.length > 1;
+          const fileOrFiles = isStatementMulti ? files : files[0];
+          const data = await parseFileInputData(fileOrFiles, type);
+          store[type].data = data;
+          store[type].fileName = isStatementMulti
+            ? `${files.length} files combined`
+            : files[0].name;
+          store[type].currentPage = 1;
+          applyStatementLookups();
+          updateCard(type, store[type].fileName, data.length - 1);
+          workspaceNav.classList.add('visible');
+          activeType = type;
+          renderAll();
+        } catch(err) {
+          alert('Error: ' + err.message);
+        } finally {
+          loadingEl.classList.remove('active');
+        }
+      });
+    });
+
+    function parseExcel(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = e => {
+          try {
+            const wb = XLSX.read(e.target.result, { type: 'array', cellDates: true });
+            const ws = wb.Sheets[wb.SheetNames[0]];
+            resolve(XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' }));
+          } catch(err) { reject(err); }
+        };
+        reader.onerror = reject;
+        reader.readAsArrayBuffer(file);
+      });
+    }
+
+    async function parseFileInputData(fileOrFiles, type) {
+      if (type !== 'statement' || !Array.isArray(fileOrFiles)) {
+        return parseExcel(fileOrFiles);
+      }
+
+      const parsedFiles = await Promise.all(fileOrFiles.map(file => parseExcel(file)));
+      return combineSheetData(parsedFiles);
+    }
+
+    function combineSheetData(sheetDataList) {
+      const nonEmptySheets = sheetDataList.filter(sheet => Array.isArray(sheet) && sheet.length > 0);
+      if (nonEmptySheets.length === 0) return [];
+
+      const combined = [];
+      const header = [...(nonEmptySheets[0][0] || [])];
+      combined.push(header);
+
+      nonEmptySheets.forEach((sheet, index) => {
+        const bodyRows = index === 0 ? sheet.slice(1) : sheet.slice(1);
+        bodyRows.forEach(row => combined.push(row));
+      });
+
+      return combined;
+    }
+
+    function updateCard(type, name, rows) {
+      document.getElementById(`drop-${type}`).classList.add('has-data');
+      document.getElementById(`status-${type}`).textContent = `${rows.toLocaleString()} rows`;
+      document.getElementById(`name-${type}`).textContent = name;
+      document.getElementById(`badge-${type}`).textContent = rows.toLocaleString();
+    }
+
+    // ── Nav Tabs ──
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!store[btn.dataset.type] || !store[btn.dataset.type].data) return;
+        activeType = btn.dataset.type;
+        store[activeType].currentPage = 1;
+        renderAll();
+      });
+    });
+
+    // ── Rows Per Page ──
+    rowsPerPage.addEventListener('change', () => {
+      if (activeType) { store[activeType].currentPage = 1; renderTable(); }
+    });
+
+    // ── Search ──
+    let debounceTimer;
+    
+    // Global copy column helper
+    window.copyColumn = (index) => {
+      const filtered = getFilteredRows();
+      if (!filtered.length) return;
+      
+      let text = '';
+      if (index === -1) { // Note column
+        text = filtered.map(r => String(r._note ?? '')).join('\n');
+      } else if (index === -2) { // Matched Input column
+        text = filtered.map(r => String(r._matchedTerm ?? '')).join('\n');
+      } else {
+        text = filtered.map(r => String(r[index] ?? '')).join('\n');
+      }
+      
+      copyTextToClipboard(text).then(ok => {
+        if (ok) {
+          const originalLabel = viewLabel.textContent;
+          viewLabel.textContent = `Column Copied! (${filtered.length} rows)`;
+          setTimeout(() => { viewLabel.textContent = originalLabel; }, 1500);
+        }
+      });
+    };
+
+    searchInput.addEventListener('input', () => {
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        if (activeType) { store[activeType].currentPage = 1; renderTable(); }
+      }, 180);
+    });
+
+    multiSearchInput.addEventListener('input', () => {
+      if (activeType === 'statementMultiSearch') {
+        store[activeType].currentPage = 1;
+        renderTable();
+        // Update badge based on multi-filter results
+        const filtered = getFilteredRows();
+        const badge = document.getElementById('badge-statementMultiSearch');
+        if (badge) badge.textContent = filtered.length.toLocaleString();
+      }
+    });
+
+    copyAllBtn.addEventListener('click', async () => {
+      if (activeType !== FILTERED_STATEMENT_TYPE || !store[FILTERED_STATEMENT_TYPE].data) return;
+      const headers = store[FILTERED_STATEMENT_TYPE].data[0] || [];
+      const rows = getFilteredRows();
+      const tsv = [headers, ...rows]
+        .map(row => headers.map((_, i) => String(row[i] ?? '')).join('\t'))
+        .join('\n');
+
+      const copied = await copyTextToClipboard(tsv);
+      if (!copied) return;
+      const originalText = copyAllBtn.textContent;
+      copyAllBtn.textContent = `Copied ${rows.length} rows`;
+      setTimeout(() => { copyAllBtn.textContent = originalText; }, 1200);
+    });
+
+    // ── Render All ──
+    function renderAll() {
+      refreshDerivedViews();
+
+      // Update nav active states
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.type === activeType);
+      });
+
+      // Show/hide UI
+      const hasActive = activeType && store[activeType].data;
+      controlsRow.classList.toggle('visible', !!hasActive);
+      tableContainer.classList.toggle('visible', !!hasActive);
+      emptyPlaceholder.style.display = hasActive ? 'none' : '';
+      copyAllBtn.style.display = activeType === FILTERED_STATEMENT_TYPE ? '' : 'none';
+      copyAllBtn.disabled = !(activeType === FILTERED_STATEMENT_TYPE && hasActive);
+
+      if (hasActive) {
+        const labels = {
+          statement: '📊 STATEMENT',
+          statementMissing: '📊 STATEMENT (NO SCRAP + COL9 > 0)',
+          statementMultiSearch: '📊 MULTI-SEARCH (COL 5)',
+          deposit: '💰 DEPOSIT',
+          scrap: '♻️ SCRAP'
+        };
+        viewLabel.textContent = labels[activeType];
+
+        // Toggle search inputs
+        const isMulti = activeType === 'statementMultiSearch';
+        multiSearchBox.classList.toggle('visible', isMulti);
+        searchInput.parentElement.style.display = isMulti ? 'none' : '';
+
+        renderTable();
+      }
+    }
+
+    function getFilteredRows() {
+      const current = store[activeType];
+      const data = current.data;
+      if (!data) return [];
+      const bodyRows = data.slice(1);
+
+      if (activeType === 'statementMultiSearch') {
+        const query = multiSearchInput.value.trim();
+        if (!query) return bodyRows;
+        
+        const lines = query.split('\n').map(l => l.trim()).filter(l => l);
+        const entries = lines.map(line => {
+          const parts = line.split('\t');
+          if (parts.length >= 2) {
+            return { note: parts[0].trim(), term: parts[1].trim().toLowerCase() };
+          }
+          return { note: '', term: line.trim().toLowerCase() };
+        });
+
+        const results = [];
+        const numCols = data[0].length;
+
+        entries.forEach(entry => {
+          let foundCount = 0;
+          bodyRows.forEach(row => {
+            const col5 = String(row[4] ?? '').toLowerCase();
+            if (col5.includes(entry.term)) {
+              const cloned = [...row];
+              cloned._matchedTerm = entry.term;
+              cloned._note = entry.note;
+              results.push(cloned);
+              foundCount++;
+            }
+          });
+          
+          if (foundCount === 0) {
+            const blankRow = new Array(numCols).fill('');
+            blankRow._matchedTerm = entry.term;
+            blankRow._note = entry.note;
+            blankRow._notFound = true;
+            results.push(blankRow);
+          }
+        });
+        return results;
+      }
+
+      const q = searchInput.value.trim().toLowerCase();
+      return q ? bodyRows.filter(r => r.some(c => String(c).toLowerCase().includes(q))) : bodyRows;
+    }
+
+    function applyStatementLookups() {
+      applyStatementScrapLookup();
+      applyStatementDepositLookup();
+      refreshDerivedViews();
+    }
+
+    function applyStatementScrapLookup() {
+      const statementData = store.statement.data;
+      const scrapData = store.scrap.data;
+      if (!statementData || !scrapData || statementData.length === 0 || scrapData.length === 0) return;
+
+      const statementHeader = statementData[0];
+      let resultColumnIndex = statementHeader.indexOf(STATEMENT_SCRAP_RESULT_HEADER);
+      if (resultColumnIndex === -1) {
+        statementHeader.push(STATEMENT_SCRAP_RESULT_HEADER);
+        resultColumnIndex = statementHeader.length - 1;
+      }
+
+      const scrapRows = scrapData.slice(1);
+      const scrapLookup = new Map();
+      scrapRows.forEach(row => {
+        const key = normalizeLookupKey(extractSearchKey(row[9])); // SCRAP column 10
+        if (!key || scrapLookup.has(key)) return;
+        scrapLookup.set(key, row[7] ?? ''); // SCRAP column 8
+      });
+
+      statementData.slice(1).forEach(row => {
+        const searchKey = normalizeLookupKey(extractSearchKey(row[4])); // Statement column 5
+        row[resultColumnIndex] = searchKey ? (scrapLookup.get(searchKey) ?? '') : '';
+      });
+    }
+
+    function applyStatementDepositLookup() {
+      const statementData = store.statement.data;
+      const depositData = store.deposit.data;
+      if (!statementData || !depositData || statementData.length === 0 || depositData.length === 0) return;
+
+      const statementHeader = statementData[0];
+      const scrapResultIndex = statementHeader.indexOf(STATEMENT_SCRAP_RESULT_HEADER);
+      if (scrapResultIndex === -1) return;
+
+      let depositResultIndex = statementHeader.indexOf(STATEMENT_DEPOSIT_RESULT_HEADER);
+      if (depositResultIndex === -1) {
+        statementHeader.push(STATEMENT_DEPOSIT_RESULT_HEADER);
+        depositResultIndex = statementHeader.length - 1;
+      }
+
+      let depositCol3ResultIndex = statementHeader.indexOf(STATEMENT_DEPOSIT_COL3_RESULT_HEADER);
+      if (depositCol3ResultIndex === -1) {
+        statementHeader.push(STATEMENT_DEPOSIT_COL3_RESULT_HEADER);
+        depositCol3ResultIndex = statementHeader.length - 1;
+      }
+
+      const depositLookup = new Map();
+      const depositRowsNormalized = [];
+      depositData.slice(1).forEach(row => {
+        const key = normalizeLookupKey(row[0]); // Deposit column 1
+        if (!key || depositLookup.has(key)) return;
+        const valueCol6 = row[5] ?? '';
+        const valueCol3 = row[2] ?? '';
+        const valuePair = { col6: valueCol6, col3: valueCol3 };
+        depositLookup.set(key, valuePair);
+        depositRowsNormalized.push({ key, value: valuePair });
+      });
+
+      statementData.slice(1).forEach(row => {
+        const key = normalizeLookupKey(row[scrapResultIndex]);
+        if (!key) {
+          row[depositResultIndex] = '';
+          row[depositCol3ResultIndex] = '';
+          return;
+        }
+
+        const exactMatch = depositLookup.get(key);
+        if (exactMatch !== undefined) {
+          row[depositResultIndex] = exactMatch.col6;
+          row[depositCol3ResultIndex] = exactMatch.col3;
+          return;
+        }
+
+        // Fallback: ignore non-alphanumeric chars for stubborn Excel formatting differences.
+        const looseKey = toLooseComparableKey(key);
+        const looseMatch = depositRowsNormalized.find(item => toLooseComparableKey(item.key) === looseKey);
+        row[depositResultIndex] = looseMatch ? looseMatch.value.col6 : '';
+        row[depositCol3ResultIndex] = looseMatch ? looseMatch.value.col3 : '';
+      });
+    }
+
+    function extractSearchKey(value) {
+      const text = String(value ?? '').trim();
+      if (!text) return '';
+      const slashIndex = text.indexOf('/');
+      return (slashIndex >= 0 ? text.slice(slashIndex + 1) : text).trim();
+    }
+
+    function normalizeLookupKey(value) {
+      return String(value ?? '')
+        .replace(/\u00A0/g, ' ')
+        .replace(/[\u200B-\u200D\uFEFF]/g, '')
+        .replace(/^'+/, '')
+        .replace(/^"+|"+$/g, '')
+        .replace(/\s+/g, '')
+        .toLowerCase();
+    }
+
+    function toLooseComparableKey(value) {
+      return String(value ?? '').replace(/[^a-z0-9]/gi, '').toLowerCase();
+    }
+
+    function refreshDerivedViews() {
+      const statementData = store.statement.data;
+      const badge = document.getElementById('badge-statementMissing');
+      if (!statementData || statementData.length === 0) {
+        store[FILTERED_STATEMENT_TYPE].data = null;
+        if (badge) badge.textContent = '—';
+        return;
+      }
+
+      const headers = statementData[0];
+      const scrapResultIndex = headers.indexOf(STATEMENT_SCRAP_RESULT_HEADER);
+      const depositCol6Index = headers.indexOf(STATEMENT_DEPOSIT_RESULT_HEADER);
+      const depositCol3Index = headers.indexOf(STATEMENT_DEPOSIT_COL3_RESULT_HEADER);
+      const col4Index = 3; // Statement column 4
+      const col9Index = 8; // Statement column 9
+      if (scrapResultIndex === -1 || headers.length <= col9Index) {
+        store[FILTERED_STATEMENT_TYPE].data = [headers];
+        if (badge) badge.textContent = '0';
+        return;
+      }
+
+      const groupedByCol4 = new Map();
+      statementData.slice(1).forEach(row => {
+        const key = normalizeLookupKey(row[col4Index]);
+        if (!key) return;
+        if (!groupedByCol4.has(key)) groupedByCol4.set(key, []);
+        groupedByCol4.get(key).push(row);
+      });
+
+      const filteredRows = statementData.slice(1).filter(row => {
+        const scrapVal = String(row[scrapResultIndex] ?? '').trim();
+        const col9Val = parseFloat(String(row[col9Index] ?? '').replace(/,/g, '').trim()) || 0;
+        return scrapVal === '' && col9Val > 0;
+      }).map(row => {
+        const cloned = [...row];
+        const key = normalizeLookupKey(cloned[col4Index]);
+        const matchedRows = key ? (groupedByCol4.get(key) || []) : [];
+
+        cloned[scrapResultIndex] = formatScrapValuesByDepositName(
+          matchedRows,
+          scrapResultIndex,
+          depositCol6Index,
+          depositCol3Index
+        );
+
+        if (depositCol6Index !== -1) {
+          cloned[depositCol6Index] = formatGroupedValueWithCount(matchedRows, depositCol6Index);
+        }
+        if (depositCol3Index !== -1) {
+          cloned[depositCol3Index] = formatGroupedValueWithCount(matchedRows, depositCol3Index);
+        }
+        return cloned;
+      });
+
+      store[FILTERED_STATEMENT_TYPE].data = [headers, ...filteredRows];
+      if (badge) badge.textContent = filteredRows.length.toLocaleString();
+
+      // Synchronize multi-search data (it uses the same filtered set as source)
+      store['statementMultiSearch'].data = [headers, ...filteredRows];
+      const multiBadge = document.getElementById('badge-statementMultiSearch');
+      if (multiBadge) {
+        // If there's an active multi-search filter, update badge accordingly
+        const multiFiltered = getFilteredRowsForType('statementMultiSearch');
+        multiBadge.textContent = multiFiltered.length.toLocaleString();
+      }
+    }
+
+    // Helper for badge updates without changing activeType
+    function getFilteredRowsForType(type) {
+      const current = store[type];
+      const data = current.data;
+      if (!data) return [];
+      const bodyRows = data.slice(1);
+
+      if (type === 'statementMultiSearch') {
+        const query = multiSearchInput.value.trim();
+        if (!query) return bodyRows;
+        const terms = query.split(/[\n,]+/).map(t => t.trim().toLowerCase()).filter(t => t);
+        if (terms.length === 0) return bodyRows;
+        return bodyRows.filter(row => {
+          const col5 = String(row[4] ?? '').toLowerCase();
+          return terms.some(term => col5.includes(term));
+        });
+      }
+      return bodyRows;
+    }
+
+    function formatGroupedValueWithCount(rows, columnIndex) {
+      if (!rows || rows.length === 0) return '';
+      const countByValue = new Map();
+      rows.forEach(row => {
+        const raw = String(row[columnIndex] ?? '').trim();
+        if (!raw) return;
+        const val = raw.toUpperCase();
+        countByValue.set(val, (countByValue.get(val) || 0) + 1);
+      });
+      if (countByValue.size === 0) return '';
+      return Array.from(countByValue.entries())
+        .map(([value, count]) => `${value} (${count})`)
+        .join(', ');
+    }
+
+    function formatUniqueValues(rows, columnIndex) {
+      if (!rows || rows.length === 0) return '';
+      const unique = [];
+      const seen = new Set();
+      rows.forEach(row => {
+        const raw = String(row[columnIndex] ?? '').trim();
+        if (!raw) return;
+        const norm = normalizeLookupKey(raw);
+        if (!norm || seen.has(norm)) return;
+        seen.add(norm);
+        unique.push(raw);
+      });
+      return unique.join(', ');
+    }
+
+    function formatScrapValuesByDepositName(rows, scrapColumnIndex, depositNameColumnIndex, depositCol3ColumnIndex) {
+      if (!rows || rows.length === 0) return '';
+      if (depositNameColumnIndex === -1) return formatUniqueValues(rows, scrapColumnIndex);
+
+      const firstScrapByDepositGroup = new Map();
+      rows.forEach(row => {
+        const depositNameRaw = String(row[depositNameColumnIndex] ?? '').trim();
+        const depositCol3Raw = depositCol3ColumnIndex === -1 ? '' : String(row[depositCol3ColumnIndex] ?? '').trim();
+        const scrapRaw = String(row[scrapColumnIndex] ?? '').trim();
+        if (!depositNameRaw || !scrapRaw) return;
+
+        const depositNameKey = normalizeLookupKey(depositNameRaw);
+        const depositCol3Key = normalizeLookupKey(depositCol3Raw);
+        const groupKey = `${depositNameKey}__${depositCol3Key}`;
+        if (!depositNameKey || firstScrapByDepositGroup.has(groupKey)) return;
+        firstScrapByDepositGroup.set(groupKey, scrapRaw);
+      });
+
+      return Array.from(firstScrapByDepositGroup.values()).join(', ');
+    }
+
+    function renderTable() {
+      const current = store[activeType];
+      const headers = current.data[0] || [];
+      const filtered = getFilteredRows();
+      const pageSize = parseInt(rowsPerPage.value, 10);
+      const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+      current.currentPage = Math.min(current.currentPage, totalPages);
+
+      const start = (current.currentPage - 1) * pageSize;
+      const pageRows = filtered.slice(start, start + pageSize);
+      const q = searchInput.value.trim().toLowerCase();
+
+      // Determine visible columns
+      let visibleIndices = headers.map((_, i) => i);
+      let isMultiSearch = activeType === 'statementMultiSearch';
+      
+      if (isMultiSearch) {
+        const allowed = [0, 3]; // Removed 4 (ID column) as requested
+        const special = [
+          STATEMENT_SCRAP_RESULT_HEADER,
+          STATEMENT_DEPOSIT_RESULT_HEADER,
+          STATEMENT_DEPOSIT_COL3_RESULT_HEADER
+        ];
+        special.forEach(h => {
+          const idx = headers.indexOf(h);
+          if (idx !== -1) allowed.push(idx);
+        });
+        visibleIndices = [...new Set(allowed)].sort((a, b) => a - b);
+      }
+
+      // Update meta
+      rowCount.textContent = `${filtered.length.toLocaleString()} rows`;
+
+      // Helper to generate header th
+      const makeTh = (idx, label, color, title) => {
+        const text = label || escape(String(headers[idx]));
+        const style = color ? ` style="color:${color}"` : '';
+        const attr = title ? ` title="${title}"` : '';
+        return `<th onclick="copyColumn(${idx})"${style}${attr}>${text}</th>`;
+      };
+
+      // Header Construction
+      let headerCells = [];
+      if (isMultiSearch) {
+        // Special order: Date(0), Name(3), MATCHED INPUT, NOTE, Results...
+        headerCells.push(makeTh(0));
+        headerCells.push(makeTh(3));
+        headerCells.push(`<th onclick="copyColumn(-2)" style="color:var(--accent-statement)" title="Click to copy matched search terms">MATCHED INPUT</th>`);
+        headerCells.push(`<th onclick="copyColumn(-1)" style="color:var(--accent-deposit)" title="Click to copy notes">NOTE</th>`);
+        
+        // Add the rest (results)
+        visibleIndices.forEach(idx => {
+          if (idx !== 0 && idx !== 3) {
+            headerCells.push(makeTh(idx));
+          }
+        });
+      } else {
+        visibleIndices.forEach(idx => headerCells.push(makeTh(idx)));
+      }
+      tableHead.innerHTML = `<tr>${headerCells.join('')}</tr>`;
+
+      // Body
+      const extraCols = isMultiSearch ? 2 : 0;
+      if (pageRows.length === 0) {
+        tableBody.innerHTML = `<tr><td colspan="${visibleIndices.length + extraCols}" style="text-align:center;padding:40px;color:var(--text-muted)">No matching rows</td></tr>`;
+      } else {
+        tableBody.innerHTML = pageRows.map(row => {
+          const makeTd = (idx) => {
+            let val = String(row[idx] ?? '');
+            if (activeType && activeType.startsWith('statement')) {
+              if (idx === 3) val = val.replace(/\//g, '').trim();
+              if (idx === 4) { // Keep logic just in case, though hidden
+                const slashIdx = val.indexOf('/');
+                if (slashIdx !== -1) val = val.substring(slashIdx + 1).trim();
+              }
+            }
+            const cell = q && val.toLowerCase().includes(q)
+              ? val.replace(new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')})`, 'gi'), '<span class="highlight">$1</span>')
+              : escape(val);
+            return `<td><div class="cell-wrapper">${cell}</div></td>`;
+          };
+
+          let rowCells = [];
+          if (isMultiSearch) {
+            rowCells.push(makeTd(0));
+            rowCells.push(makeTd(3));
+            
+            const term = (row._matchedTerm || '').toUpperCase();
+            const color = row._notFound ? 'var(--accent-scrap)' : 'var(--accent-statement)';
+            rowCells.push(`<td><div class="cell-wrapper" style="font-weight:700;color:${color}">${escape(term)}</div></td>`);
+            
+            const note = (row._note || '').toUpperCase();
+            rowCells.push(`<td><div class="cell-wrapper" style="font-weight:700;color:var(--accent-deposit)">${escape(note)}</div></td>`);
+
+            visibleIndices.forEach(idx => {
+              if (idx !== 0 && idx !== 3) rowCells.push(makeTd(idx));
+            });
+          } else {
+            visibleIndices.forEach(idx => rowCells.push(makeTd(idx)));
+          }
+
+          const trStyle = row._notFound ? 'opacity:0.6; background:rgba(255,77,109,0.05)' : '';
+          return `<tr style="${trStyle}">${rowCells.join('')}</tr>`;
+        }).join('');
+      }
+
+      // Pagination info
+      const from = filtered.length ? start + 1 : 0;
+      const to   = Math.min(start + pageSize, filtered.length);
+      pageInfo.textContent = `Showing ${from.toLocaleString()}–${to.toLocaleString()} of ${filtered.length.toLocaleString()}`;
+
+      // Page buttons
+      buildPageButtons(current.currentPage, totalPages);
+    }
+
+    function buildPageButtons(cur, total) {
+      pageBtns.innerHTML = '';
+
+      const make = (label, page, disabled = false) => {
+        const btn = document.createElement('button');
+        btn.className = `page-btn${page === cur ? ` active ${activeType}` : ''}`;
+        btn.textContent = label;
+        btn.disabled = disabled;
+        if (!disabled && page !== '…') {
+          btn.addEventListener('click', () => {
+            store[activeType].currentPage = page;
+            renderTable();
+          });
+        }
+        return btn;
+      };
+
+      pageBtns.appendChild(make('‹ Prev', cur - 1, cur <= 1));
+
+      const pages = getPageRange(cur, total);
+      pages.forEach(p => {
+        if (p === '…') {
+          const dots = document.createElement('button');
+          dots.className = 'page-btn';
+          dots.textContent = '…';
+          dots.disabled = true;
+          pageBtns.appendChild(dots);
+        } else {
+          pageBtns.appendChild(make(p, p));
+        }
+      });
+
+      pageBtns.appendChild(make('Next ›', cur + 1, cur >= total));
+    }
+
+    function getPageRange(cur, total) {
+      if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+      const pages = [1];
+      if (cur > 3) pages.push('…');
+      for (let i = Math.max(2, cur - 1); i <= Math.min(total - 1, cur + 1); i++) pages.push(i);
+      if (cur < total - 2) pages.push('…');
+      pages.push(total);
+      return pages;
+    }
+
+    function escape(str) {
+      return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    async function copyTextToClipboard(text) {
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch (err) {}
+
+      try {
+        const textArea = document.createElement('textarea');
+        textArea.value = text;
+        textArea.style.position = 'fixed';
+        textArea.style.opacity = '0';
+        document.body.appendChild(textArea);
+        textArea.focus();
+        textArea.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(textArea);
+        if (!ok) throw new Error('Copy command failed');
+        return true;
+      } catch (err) {
+        alert('Unable to copy. Please copy manually.');
+        return false;
+      }
+    }
+  </script>
+</body>
+</html>
