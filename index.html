@@ -29,6 +29,7 @@
       font-family: 'Inter', sans-serif;
       background: var(--bg);
       color: var(--text);
+      color-scheme: dark;
       min-height: 100vh;
       padding: 30px;
       display: flex;
@@ -175,7 +176,11 @@
       transition: border-color 0.2s;
     }
     .search-box input:focus { border-color: var(--accent-statement); }
+    .search-box input[data-view="deposit"]:focus { border-color: var(--accent-deposit); }
+    .search-box input[data-view="scrap"]:focus   { border-color: var(--accent-scrap); }
     .search-box input::placeholder { color: var(--text-muted); }
+    .per-view-search { display: none; }
+    .per-view-search.active { display: block; }
 
     .multi-search-box {
       display: none;
@@ -227,6 +232,11 @@
       outline: none;
       cursor: pointer;
       transition: border-color 0.2s;
+      color-scheme: dark;
+    }
+    .rows-select-wrap select option {
+      background-color: #141721;
+      color: #e8eaf6;
     }
     .rows-select-wrap select:focus { border-color: var(--accent-statement); }
 
@@ -331,6 +341,7 @@
       box-shadow: 0 10px 30px rgba(0,0,0,0.8);
       color: #fff;
     }
+    tbody tr { content-visibility: auto; contain-intrinsic-size: auto 36px; }
     tbody tr:hover { background: rgba(255,255,255,0.025); }
     tbody tr:nth-child(even) { background: rgba(255,255,255,0.012); }
     tbody tr:nth-child(even):hover { background: rgba(255,255,255,0.03); }
@@ -424,6 +435,64 @@
       transition: opacity 0.2s;
     }
     thead th:hover::after { opacity: 0.6; }
+
+    /* ── Column Filter Row (Deposit & Scrap) ── */
+    .col-filter-row th {
+      padding: 4px 6px 6px;
+      background: #0d1017;
+      border-bottom: 2px solid var(--border);
+      cursor: default;
+    }
+    .col-filter-row th::after { display: none !important; }
+    .col-filter-row th:hover { background: #0d1017; color: var(--text-muted); }
+    .col-filter-input {
+      width: 100%;
+      min-width: 50px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 4px 8px;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.74rem;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+      cursor: text;
+    }
+    .col-filter-input::placeholder { color: rgba(139,143,168,0.5); font-size: 0.7rem; }
+    .col-filter-input.has-value {
+      border-color: var(--accent-deposit);
+      background: rgba(0,212,170,0.06);
+    }
+    .col-filter-input.has-value.scrap-accent {
+      border-color: var(--accent-scrap);
+      background: rgba(255,77,109,0.06);
+    }
+    .col-filter-input:focus {
+      border-color: var(--accent-deposit);
+      box-shadow: 0 0 0 2px rgba(0,212,170,0.18);
+    }
+    .col-filter-input.scrap-accent:focus {
+      border-color: var(--accent-scrap);
+      box-shadow: 0 0 0 2px rgba(255,77,109,0.18);
+    }
+    .col-filter-clear {
+      position: absolute;
+      right: 4px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: none;
+      border: none;
+      color: var(--text-muted);
+      cursor: pointer;
+      font-size: 0.7rem;
+      padding: 0 2px;
+      line-height: 1;
+      display: none;
+    }
+    .col-filter-wrap { position: relative; display: flex; align-items: center; }
+    .col-filter-wrap.has-val .col-filter-clear { display: block; }
+    .col-filter-wrap.has-val input { padding-right: 18px; }
   </style>
 </head>
 <body>
@@ -467,7 +536,6 @@
   <!-- Navigation Tabs -->
   <nav class="workspace-nav" id="workspaceNav">
     <button class="nav-btn" data-type="statement">📊 Statement<span class="nav-badge" id="badge-statement">—</span></button>
-    <button class="nav-btn" data-type="statementMissing">📊 Statement (No SCRAP + Col9 &gt; 0)<span class="nav-badge" id="badge-statementMissing">—</span></button>
     <button class="nav-btn" data-type="statementMultiSearch">📊 Multi-Search Col 5<span class="nav-badge" id="badge-statementMultiSearch">—</span></button>
     <button class="nav-btn" data-type="deposit">💰 Deposit<span class="nav-badge" id="badge-deposit">—</span></button>
     <button class="nav-btn" data-type="scrap">♻️ Scrap<span class="nav-badge" id="badge-scrap">—</span></button>
@@ -476,7 +544,16 @@
   <!-- Controls Row -->
   <div class="controls-row" id="controlsRow">
     <div class="search-box">
-      <input type="text" id="searchInput" placeholder="🔍  Search all columns…" />
+      <!-- Per-view search inputs; only the active one is shown -->
+      <div class="per-view-search" id="search-wrap-statement">
+        <input type="text" id="searchInput-statement" data-view="statement" placeholder="🔍  Search Statement…" />
+      </div>
+      <div class="per-view-search" id="search-wrap-deposit">
+        <input type="text" id="searchInput-deposit" data-view="deposit" placeholder="🔍  Search Deposit…" />
+      </div>
+      <div class="per-view-search" id="search-wrap-scrap">
+        <input type="text" id="searchInput-scrap" data-view="scrap" placeholder="🔍  Search Scrap…" />
+      </div>
     </div>
     <div class="rows-select-wrap">
       <span>Rows per page</span>
@@ -486,7 +563,6 @@
         <option value="300">300</option>
       </select>
     </div>
-    <button id="copyAllBtn" class="action-btn" type="button" title="Copy all rows in this view" style="display:none;">Copy All</button>
   </div>
 
   <div class="multi-search-box" id="multiSearchBox">
@@ -523,16 +599,79 @@
     const TYPES = ['statement', 'deposit', 'scrap'];
     const FILTERED_STATEMENT_TYPE = 'statementMissing';
     const store = {
-      statement: { data: null, fileName: '', currentPage: 1 },
-      deposit:   { data: null, fileName: '', currentPage: 1 },
-      scrap:     { data: null, fileName: '', currentPage: 1 },
-      statementMissing: { data: null, fileName: '', currentPage: 1 },
+      statement: { data: null, fileName: '', currentPage: 1, searchQuery: '' },
+      deposit:   { data: null, fileName: '', currentPage: 1, searchQuery: '', columnFilters: {} },
+      scrap:     { data: null, fileName: '', currentPage: 1, searchQuery: '', columnFilters: {} },
+      statementMissing: { data: null, fileName: '', currentPage: 1, searchQuery: '' },
       statementMultiSearch: { data: null, fileName: '', currentPage: 1 }
     };
+    // Track which column filter input to re-focus after re-render
+    let _focusColIdx = null;
+    let _colFilterDebounce;
     const STATEMENT_SCRAP_RESULT_HEADER = 'SCRAP Col 8 Result';
     const STATEMENT_DEPOSIT_RESULT_HEADER = 'Deposit Col 6 Result';
     const STATEMENT_DEPOSIT_COL3_RESULT_HEADER = 'Deposit Col 3 Result';
+    // Multi-Search data columns (1-based statement cols): 1, 5, 9, 16, 12, 4, 13, 14
+    const MULTI_SEARCH_DATA_COLUMNS = [0, 4, 8, 15, 11, 3, 12, 13];
+    // Display order: 1, 2, 3, note, 4, 5, 6, 7 — skip 8th data col
+    const MULTI_SEARCH_DISPLAY_ORDER = [0, 1, 2, 'note', 3, 4, 5, 6];
     let activeType = null;
+    let _headerStale = true;
+    let _renderScheduled = false;
+    let _lastHeaderKey = '';
+
+    function invalidateDataCaches(type) {
+      const entry = store[type];
+      if (!entry) return;
+      if (entry.bodyRows) {
+        for (let i = 0; i < entry.bodyRows.length; i++) delete entry.bodyRows[i]._searchText;
+      }
+      entry.bodyRows = null;
+      entry.columnUniqueCache = null;
+      entry.columnSelectHtmlCache = null;
+      entry.filteredCache = null;
+    }
+
+    function invalidateAllDataCaches() {
+      Object.keys(store).forEach(invalidateDataCaches);
+      _headerStale = true;
+      _lastHeaderKey = '';
+    }
+
+    function prepareBodyRows(type) {
+      const data = store[type]?.data;
+      if (!data || data.length < 2) {
+        if (store[type]) store[type].bodyRows = [];
+        return [];
+      }
+      if (store[type].bodyRows && store[type].bodyRows.length === data.length - 1) {
+        return store[type].bodyRows;
+      }
+      const bodyRows = data.slice(1);
+      for (let i = 0; i < bodyRows.length; i++) {
+        const row = bodyRows[i];
+        if (!row._searchText) {
+          let text = '';
+          for (let c = 0; c < row.length; c++) {
+            if (c) text += '\x00';
+            text += String(row[c] ?? '').toLowerCase();
+          }
+          row._searchText = text;
+        }
+      }
+      store[type].bodyRows = bodyRows;
+      return bodyRows;
+    }
+
+    function scheduleRender(forceHeader = false) {
+      if (forceHeader) _headerStale = true;
+      if (_renderScheduled) return;
+      _renderScheduled = true;
+      requestAnimationFrame(() => {
+        _renderScheduled = false;
+        renderTable();
+      });
+    }
 
     // ── DOM ──
     const loadingEl   = document.getElementById('loading');
@@ -544,13 +683,107 @@
     const tableBody   = document.getElementById('tableBody');
     const rowCount    = document.getElementById('rowCount');
     const viewLabel   = document.getElementById('viewLabel');
-    const searchInput = document.getElementById('searchInput');
     const rowsPerPage = document.getElementById('rowsPerPage');
     const pageInfo    = document.getElementById('pageInfo');
     const pageBtns    = document.getElementById('pageBtns');
-    const copyAllBtn  = document.getElementById('copyAllBtn');
     const multiSearchBox = document.getElementById('multiSearchBox');
     const multiSearchInput = document.getElementById('multiSearchInput');
+
+    // Per-view search inputs
+    const VIEW_SEARCH_TYPES = ['statement', 'deposit', 'scrap'];
+    const searchInputs = {};
+    VIEW_SEARCH_TYPES.forEach(type => {
+      const el = document.getElementById(`searchInput-${type}`);
+      if (el) {
+        searchInputs[type] = el;
+        el.addEventListener('input', () => {
+          clearTimeout(debounceTimer);
+          debounceTimer = setTimeout(() => {
+            if (activeType === type) {
+              store[type].searchQuery = el.value;
+              store[type].currentPage = 1;
+              invalidateFilteredCache(type);
+              scheduleRender();
+            }
+          }, 180);
+        });
+      }
+    });
+
+    // Helper: get current view's search query
+    function getActiveSearchQuery() {
+      if (activeType && store[activeType] && store[activeType].searchQuery !== undefined) {
+        return store[activeType].searchQuery.trim().toLowerCase();
+      }
+      return '';
+    }
+
+    // ── Column Filter (Deposit & Scrap) — search input per column ──
+    window.updateColumnFilter = (colIdx, value) => {
+      if (!activeType || !store[activeType].columnFilters) return;
+      if (value && value.trim()) {
+        store[activeType].columnFilters[colIdx] = value;
+      } else {
+        delete store[activeType].columnFilters[colIdx];
+      }
+      store[activeType].currentPage = 1;
+      _focusColIdx = colIdx;
+      clearTimeout(_colFilterDebounce);
+      _colFilterDebounce = setTimeout(() => {
+        invalidateFilteredCache(activeType);
+        scheduleRender();
+      }, 200);
+    };
+
+    window.clearColumnFilter = (colIdx) => {
+      if (!activeType || !store[activeType].columnFilters) return;
+      delete store[activeType].columnFilters[colIdx];
+      store[activeType].currentPage = 1;
+      _focusColIdx = null;
+      invalidateFilteredCache(activeType);
+      scheduleRender();
+    };
+
+    function invalidateFilteredCache(type) {
+      const t = type || activeType;
+      if (t && store[t]) store[t].filteredCache = null;
+    }
+
+    function getFilterCacheKey(type) {
+      const entry = store[type];
+      if (!entry) return '';
+      if (type === 'statementMultiSearch') {
+        return `${type}|${multiSearchInput.value}`;
+      }
+      const cf = entry.columnFilters || {};
+      return `${type}|${entry.searchQuery || ''}|${JSON.stringify(cf)}`;
+    }
+
+    function isAmountColumn(headers, colIdx) {
+      const name = String(headers[colIdx] ?? '').trim().toLowerCase();
+      return name === 'amount' || name === 'amount(rm)';
+    }
+
+    function normalizeAmountValue(value) {
+      return String(value ?? '').replace(/,/g, '').trim();
+    }
+
+    function matchesAmountFilter(cellValue, filterValue) {
+      const cell = normalizeAmountValue(cellValue);
+      const filter = normalizeAmountValue(filterValue);
+      if (!filter) return true;
+      if (cell === filter) return true;
+      const cellNum = parseFloat(cell);
+      const filterNum = parseFloat(filter);
+      return !isNaN(cellNum) && !isNaN(filterNum) && cellNum === filterNum;
+    }
+
+    function matchesColumnFilter(cellValue, filterValue, exact) {
+      const filter = filterValue.trim();
+      if (!filter) return true;
+      if (exact) return matchesAmountFilter(cellValue, filter);
+      return String(cellValue ?? '').toLowerCase().includes(filter.toLowerCase());
+    }
 
     // ── File Input Handlers ──
     document.querySelectorAll('input[type="file"]').forEach(input => {
@@ -564,6 +797,8 @@
           const fileOrFiles = isStatementMulti ? files : files[0];
           const data = await parseFileInputData(fileOrFiles, type);
           store[type].data = data;
+          invalidateDataCaches(type);
+          if (type === 'statement') prepareBodyRows(type);
           store[type].fileName = isStatementMulti
             ? `${files.length} files combined`
             : files[0].name;
@@ -572,6 +807,7 @@
           updateCard(type, store[type].fileName, data.length - 1);
           workspaceNav.classList.add('visible');
           activeType = type;
+          _headerStale = true;
           renderAll();
         } catch(err) {
           alert('Error: ' + err.message);
@@ -597,6 +833,8 @@
           const fileOrFiles = isStatementMulti ? files : files[0];
           const data = await parseFileInputData(fileOrFiles, type);
           store[type].data = data;
+          invalidateDataCaches(type);
+          if (type === 'statement') prepareBodyRows(type);
           store[type].fileName = isStatementMulti
             ? `${files.length} files combined`
             : files[0].name;
@@ -605,6 +843,7 @@
           updateCard(type, store[type].fileName, data.length - 1);
           workspaceNav.classList.add('visible');
           activeType = type;
+          _headerStale = true;
           renderAll();
         } catch(err) {
           alert('Error: ' + err.message);
@@ -667,13 +906,14 @@
         if (!store[btn.dataset.type] || !store[btn.dataset.type].data) return;
         activeType = btn.dataset.type;
         store[activeType].currentPage = 1;
+        _headerStale = true;
         renderAll();
       });
     });
 
     // ── Rows Per Page ──
     rowsPerPage.addEventListener('change', () => {
-      if (activeType) { store[activeType].currentPage = 1; renderTable(); }
+      if (activeType) { store[activeType].currentPage = 1; scheduleRender(); }
     });
 
     // ── Search ──
@@ -685,12 +925,12 @@
       if (!filtered.length) return;
       
       let text = '';
-      if (index === -1) { // Note column
-        text = filtered.map(r => String(r._note ?? '')).join('\n');
-      } else if (index === -2) { // Matched Input column
-        text = filtered.map(r => String(r._matchedTerm ?? '')).join('\n');
+      if (index === -1) {
+        text = filtered.map(r => sanitizeCopyText(r._note ?? '')).join('\n');
+      } else if (index === -2) {
+        text = filtered.map(r => sanitizeCopyText(r._matchedTerm ?? '')).join('\n');
       } else {
-        text = filtered.map(r => String(r[index] ?? '')).join('\n');
+        text = filtered.map(r => sanitizeCopyText(r[index] ?? '')).join('\n');
       }
       
       copyTextToClipboard(text).then(ok => {
@@ -702,37 +942,16 @@
       });
     };
 
-    searchInput.addEventListener('input', () => {
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        if (activeType) { store[activeType].currentPage = 1; renderTable(); }
-      }, 180);
-    });
-
     multiSearchInput.addEventListener('input', () => {
       if (activeType === 'statementMultiSearch') {
         store[activeType].currentPage = 1;
-        renderTable();
+        invalidateFilteredCache('statementMultiSearch');
+        scheduleRender();
         // Update badge based on multi-filter results
         const filtered = getFilteredRows();
         const badge = document.getElementById('badge-statementMultiSearch');
         if (badge) badge.textContent = filtered.length.toLocaleString();
       }
-    });
-
-    copyAllBtn.addEventListener('click', async () => {
-      if (activeType !== FILTERED_STATEMENT_TYPE || !store[FILTERED_STATEMENT_TYPE].data) return;
-      const headers = store[FILTERED_STATEMENT_TYPE].data[0] || [];
-      const rows = getFilteredRows();
-      const tsv = [headers, ...rows]
-        .map(row => headers.map((_, i) => String(row[i] ?? '')).join('\t'))
-        .join('\n');
-
-      const copied = await copyTextToClipboard(tsv);
-      if (!copied) return;
-      const originalText = copyAllBtn.textContent;
-      copyAllBtn.textContent = `Copied ${rows.length} rows`;
-      setTimeout(() => { copyAllBtn.textContent = originalText; }, 1200);
     });
 
     // ── Render All ──
@@ -749,33 +968,63 @@
       controlsRow.classList.toggle('visible', !!hasActive);
       tableContainer.classList.toggle('visible', !!hasActive);
       emptyPlaceholder.style.display = hasActive ? 'none' : '';
-      copyAllBtn.style.display = activeType === FILTERED_STATEMENT_TYPE ? '' : 'none';
-      copyAllBtn.disabled = !(activeType === FILTERED_STATEMENT_TYPE && hasActive);
 
       if (hasActive) {
         const labels = {
           statement: '📊 STATEMENT',
-          statementMissing: '📊 STATEMENT (NO SCRAP + COL9 > 0)',
           statementMultiSearch: '📊 MULTI-SEARCH (COL 5)',
           deposit: '💰 DEPOSIT',
           scrap: '♻️ SCRAP'
         };
         viewLabel.textContent = labels[activeType];
 
-        // Toggle search inputs
+        // Toggle per-view search inputs
         const isMulti = activeType === 'statementMultiSearch';
         multiSearchBox.classList.toggle('visible', isMulti);
-        searchInput.parentElement.style.display = isMulti ? 'none' : '';
+
+        // Show the correct per-view search box
+        VIEW_SEARCH_TYPES.forEach(type => {
+          const wrap = document.getElementById(`search-wrap-${type}`);
+          if (wrap) wrap.classList.toggle('active', type === activeType && !isMulti);
+        });
+        // Hide the entire search-box wrapper for multi-search
+        const searchBoxWrapper = document.querySelector('.search-box');
+        if (searchBoxWrapper) searchBoxWrapper.style.display = isMulti ? 'none' : '';
+
+        // Sync the per-view input value from store
+        if (!isMulti && activeType && searchInputs[activeType]) {
+          searchInputs[activeType].value = store[activeType].searchQuery || '';
+        }
 
         renderTable();
       }
     }
 
+    function invalidateStatementCaches() {
+      invalidateDataCaches('statement');
+      invalidateDataCaches(FILTERED_STATEMENT_TYPE);
+      invalidateDataCaches('statementMultiSearch');
+    }
+
     function getFilteredRows() {
+      const current = store[activeType];
+      if (!current?.data) return [];
+
+      const cacheKey = getFilterCacheKey(activeType);
+      if (current.filteredCache && current.filteredCache.key === cacheKey) {
+        return current.filteredCache.rows;
+      }
+
+      const rows = computeFilteredRows();
+      current.filteredCache = { key: cacheKey, rows };
+      return rows;
+    }
+
+    function computeFilteredRows() {
       const current = store[activeType];
       const data = current.data;
       if (!data) return [];
-      const bodyRows = data.slice(1);
+      const bodyRows = prepareBodyRows(activeType);
 
       if (activeType === 'statementMultiSearch') {
         const query = multiSearchInput.value.trim();
@@ -795,16 +1044,17 @@
 
         entries.forEach(entry => {
           let foundCount = 0;
-          bodyRows.forEach(row => {
+          for (let r = 0; r < bodyRows.length; r++) {
+            const row = bodyRows[r];
             const col5 = String(row[4] ?? '').toLowerCase();
             if (col5.includes(entry.term)) {
-              const cloned = [...row];
+              const cloned = row.slice();
               cloned._matchedTerm = entry.term;
               cloned._note = entry.note;
               results.push(cloned);
               foundCount++;
             }
-          });
+          }
           
           if (foundCount === 0) {
             const blankRow = new Array(numCols).fill('');
@@ -817,13 +1067,38 @@
         return results;
       }
 
-      const q = searchInput.value.trim().toLowerCase();
-      return q ? bodyRows.filter(r => r.some(c => String(c).toLowerCase().includes(q))) : bodyRows;
+      const q = getActiveSearchQuery();
+      let rows = bodyRows;
+      if (q) {
+        rows = rows.filter(r => r._searchText && r._searchText.includes(q));
+      }
+
+      if (current.columnFilters) {
+        const colFilters = current.columnFilters;
+        const headers = data[0] || [];
+        const activeColFilters = [];
+        for (const idxStr in colFilters) {
+          const val = colFilters[idxStr];
+          if (val && val.trim()) {
+            const idx = parseInt(idxStr, 10);
+            activeColFilters.push([idx, val.trim(), isAmountColumn(headers, idx)]);
+          }
+        }
+        if (activeColFilters.length > 0) {
+          rows = rows.filter(row =>
+            activeColFilters.every(([idx, val, exact]) =>
+              matchesColumnFilter(row[idx], val, exact)
+            )
+          );
+        }
+      }
+      return rows;
     }
 
     function applyStatementLookups() {
       applyStatementScrapLookup();
       applyStatementDepositLookup();
+      invalidateStatementCaches();
       refreshDerivedViews();
     }
 
@@ -875,15 +1150,16 @@
       }
 
       const depositLookup = new Map();
-      const depositRowsNormalized = [];
+      const looseDepositLookup = new Map();
       depositData.slice(1).forEach(row => {
-        const key = normalizeLookupKey(row[0]); // Deposit column 1
+        const key = normalizeLookupKey(row[0]);
         if (!key || depositLookup.has(key)) return;
-        const valueCol6 = row[5] ?? '';
-        const valueCol3 = row[2] ?? '';
-        const valuePair = { col6: valueCol6, col3: valueCol3 };
+        const valuePair = { col6: row[5] ?? '', col3: row[2] ?? '' };
         depositLookup.set(key, valuePair);
-        depositRowsNormalized.push({ key, value: valuePair });
+        const looseKey = toLooseComparableKey(key);
+        if (looseKey && !looseDepositLookup.has(looseKey)) {
+          looseDepositLookup.set(looseKey, valuePair);
+        }
       });
 
       statementData.slice(1).forEach(row => {
@@ -901,11 +1177,9 @@
           return;
         }
 
-        // Fallback: ignore non-alphanumeric chars for stubborn Excel formatting differences.
-        const looseKey = toLooseComparableKey(key);
-        const looseMatch = depositRowsNormalized.find(item => toLooseComparableKey(item.key) === looseKey);
-        row[depositResultIndex] = looseMatch ? looseMatch.value.col6 : '';
-        row[depositCol3ResultIndex] = looseMatch ? looseMatch.value.col3 : '';
+        const looseMatch = looseDepositLookup.get(toLooseComparableKey(key));
+        row[depositResultIndex] = looseMatch ? looseMatch.col6 : '';
+        row[depositCol3ResultIndex] = looseMatch ? looseMatch.col3 : '';
       });
     }
 
@@ -985,6 +1259,8 @@
       });
 
       store[FILTERED_STATEMENT_TYPE].data = [headers, ...filteredRows];
+      invalidateDataCaches(FILTERED_STATEMENT_TYPE);
+      invalidateDataCaches('statementMultiSearch');
       if (badge) badge.textContent = filteredRows.length.toLocaleString();
 
       // Synchronize multi-search data (it uses the same filtered set as source)
@@ -1068,6 +1344,153 @@
       return Array.from(firstScrapByDepositGroup.values()).join(', ');
     }
 
+    function getHeaderKey() {
+      const data = store[activeType]?.data;
+      if (!data) return '';
+      return `${activeType}|${data.length}|${data[0].length}`;
+    }
+
+    function getMultiSearchDisplayPlan(headers) {
+      const colCount = headers.length;
+      const dataCols = MULTI_SEARCH_DATA_COLUMNS.filter(idx => idx < colCount);
+      const plan = [];
+      MULTI_SEARCH_DISPLAY_ORDER.forEach(item => {
+        if (item === 'note') {
+          plan.push({ type: 'note' });
+        } else if (item < dataCols.length) {
+          plan.push({ type: 'col', idx: dataCols[item] });
+        }
+      });
+      return plan;
+    }
+
+    function getMultiSearchVisibleIndices(headers) {
+      return getMultiSearchDisplayPlan(headers)
+        .filter(item => item.type === 'col')
+        .map(item => item.idx);
+    }
+
+    function syncColumnFilterInputs() {
+      if (activeType !== 'deposit' && activeType !== 'scrap') return;
+      const colFilters = store[activeType].columnFilters || {};
+      const accentClass = activeType === 'scrap' ? 'scrap-accent' : '';
+      tableHead.querySelectorAll('input[data-colidx]').forEach(inp => {
+        const idx = inp.dataset.colidx;
+        const val = colFilters[idx] || '';
+        if (inp.value !== val) inp.value = val;
+        const hasVal = !!val;
+        inp.className = `col-filter-input ${accentClass}${hasVal ? ' has-value' : ''}`;
+        const wrap = inp.closest('.col-filter-wrap');
+        if (wrap) wrap.classList.toggle('has-val', hasVal);
+      });
+      if (_focusColIdx !== null) {
+        const inp = tableHead.querySelector(`input[data-colidx="${_focusColIdx}"]`);
+        if (inp) {
+          inp.focus();
+          const len = inp.value.length;
+          inp.setSelectionRange(len, len);
+        }
+        _focusColIdx = null;
+      }
+    }
+
+    function renderTableHead(headers, visibleIndices, isMultiSearch) {
+      const makeTh = (idx, label, color, title) => {
+        const text = label || escape(String(headers[idx]));
+        const style = color ? ` style="color:${color}"` : '';
+        const attr = title ? ` title="${title}"` : '';
+        return `<th onclick="copyColumn(${idx})"${style}${attr}>${text}</th>`;
+      };
+
+      let headerCells = [];
+      if (isMultiSearch) {
+        getMultiSearchDisplayPlan(headers).forEach(item => {
+          if (item.type === 'col') headerCells.push(makeTh(item.idx));
+          else if (item.type === 'note') {
+            headerCells.push(`<th onclick="copyColumn(-1)" style="color:var(--accent-deposit)" title="Click to copy notes">NOTE</th>`);
+          }
+        });
+      } else {
+        visibleIndices.forEach(idx => headerCells.push(makeTh(idx)));
+      }
+
+      const hasColFilter = activeType === 'deposit' || activeType === 'scrap';
+      const accentClass = activeType === 'scrap' ? 'scrap-accent' : '';
+      const colFilters = hasColFilter ? (store[activeType].columnFilters || {}) : {};
+      let filterRowHtml = '';
+
+      if (hasColFilter) {
+        const filterCells = visibleIndices.map(idx => {
+          const val = colFilters[idx] ? escape(String(colFilters[idx])) : '';
+          const hasVal = !!val;
+          const wrapClass = hasVal ? 'col-filter-wrap has-val' : 'col-filter-wrap';
+          const inputClass = `col-filter-input ${accentClass}${hasVal ? ' has-value' : ''}`;
+          const placeholder = isAmountColumn(headers, idx) ? '▼ exact…' : '▼ filter…';
+          return `<th><div class="${wrapClass}">`
+            + `<input class="${inputClass}" type="text" value="${val}" data-colidx="${idx}"
+                oninput="updateColumnFilter(${idx},this.value)" placeholder="${placeholder}" />`
+            + (hasVal ? `<button class="col-filter-clear" onclick="clearColumnFilter(${idx})" title="Clear filter">✕</button>` : '')
+            + `</div></th>`;
+        });
+        filterRowHtml = `<tr class="col-filter-row">${filterCells.join('')}</tr>`;
+      }
+
+      tableHead.innerHTML = `<tr>${headerCells.join('')}</tr>${filterRowHtml}`;
+      _lastHeaderKey = getHeaderKey();
+      _headerStale = false;
+      syncColumnFilterInputs();
+    }
+
+    function renderTableBody(pageRows, visibleIndices, isMultiSearch, q) {
+      const displayPlan = isMultiSearch ? getMultiSearchDisplayPlan(store[activeType].data[0] || []) : null;
+      const isStatement = activeType && activeType.startsWith('statement');
+      const colCount = isMultiSearch ? displayPlan.length : visibleIndices.length;
+
+      if (pageRows.length === 0) {
+        tableBody.innerHTML = `<tr><td colspan="${colCount}" style="text-align:center;padding:40px;color:var(--text-muted)">No matching rows</td></tr>`;
+        return;
+      }
+
+      const parts = new Array(pageRows.length);
+      for (let p = 0; p < pageRows.length; p++) {
+        const row = pageRows[p];
+        const rowCells = [];
+
+        const makeTd = (idx) => {
+          let val = String(row[idx] ?? '');
+          if (isStatement) {
+            if (idx === 3) val = val.replace(/\//g, '').trim();
+            else if (idx === 4) {
+              const slashIdx = val.indexOf('/');
+              if (slashIdx !== -1) val = val.substring(slashIdx + 1).trim();
+            }
+          }
+          const cell = q && val.toLowerCase().includes(q)
+            ? val.replace(new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')})`, 'gi'), '<span class="highlight">$1</span>')
+            : escape(val);
+          return `<td><div class="cell-wrapper">${cell}</div></td>`;
+        };
+
+        if (isMultiSearch) {
+          displayPlan.forEach(item => {
+            if (item.type === 'col') rowCells.push(makeTd(item.idx));
+            else if (item.type === 'note') {
+              const note = (row._note || '').toUpperCase();
+              rowCells.push(`<td><div class="cell-wrapper" style="font-weight:700;color:var(--accent-deposit)">${escape(note)}</div></td>`);
+            }
+          });
+        } else {
+          for (let v = 0; v < visibleIndices.length; v++) {
+            rowCells.push(makeTd(visibleIndices[v]));
+          }
+        }
+
+        const trStyle = row._notFound ? 'opacity:0.6; background:rgba(255,77,109,0.05)' : '';
+        parts[p] = `<tr style="${trStyle}">${rowCells.join('')}</tr>`;
+      }
+      tableBody.innerHTML = parts.join('');
+    }
+
     function renderTable() {
       const current = store[activeType];
       const headers = current.data[0] || [];
@@ -1078,108 +1501,30 @@
 
       const start = (current.currentPage - 1) * pageSize;
       const pageRows = filtered.slice(start, start + pageSize);
-      const q = searchInput.value.trim().toLowerCase();
+      const q = getActiveSearchQuery();
 
-      // Determine visible columns
       let visibleIndices = headers.map((_, i) => i);
-      let isMultiSearch = activeType === 'statementMultiSearch';
-      
+      const isMultiSearch = activeType === 'statementMultiSearch';
+
       if (isMultiSearch) {
-        const allowed = [0, 3]; // Removed 4 (ID column) as requested
-        const special = [
-          STATEMENT_SCRAP_RESULT_HEADER,
-          STATEMENT_DEPOSIT_RESULT_HEADER,
-          STATEMENT_DEPOSIT_COL3_RESULT_HEADER
-        ];
-        special.forEach(h => {
-          const idx = headers.indexOf(h);
-          if (idx !== -1) allowed.push(idx);
-        });
-        visibleIndices = [...new Set(allowed)].sort((a, b) => a - b);
+        visibleIndices = getMultiSearchVisibleIndices(headers);
       }
 
-      // Update meta
       rowCount.textContent = `${filtered.length.toLocaleString()} rows`;
 
-      // Helper to generate header th
-      const makeTh = (idx, label, color, title) => {
-        const text = label || escape(String(headers[idx]));
-        const style = color ? ` style="color:${color}"` : '';
-        const attr = title ? ` title="${title}"` : '';
-        return `<th onclick="copyColumn(${idx})"${style}${attr}>${text}</th>`;
-      };
-
-      // Header Construction
-      let headerCells = [];
-      if (isMultiSearch) {
-        // Special order: Date(0), Name(3), MATCHED INPUT, NOTE, Results...
-        headerCells.push(makeTh(0));
-        headerCells.push(makeTh(3));
-        headerCells.push(`<th onclick="copyColumn(-2)" style="color:var(--accent-statement)" title="Click to copy matched search terms">MATCHED INPUT</th>`);
-        headerCells.push(`<th onclick="copyColumn(-1)" style="color:var(--accent-deposit)" title="Click to copy notes">NOTE</th>`);
-        
-        // Add the rest (results)
-        visibleIndices.forEach(idx => {
-          if (idx !== 0 && idx !== 3) {
-            headerCells.push(makeTh(idx));
-          }
-        });
-      } else {
-        visibleIndices.forEach(idx => headerCells.push(makeTh(idx)));
-      }
-      tableHead.innerHTML = `<tr>${headerCells.join('')}</tr>`;
-
-      // Body
-      const extraCols = isMultiSearch ? 2 : 0;
-      if (pageRows.length === 0) {
-        tableBody.innerHTML = `<tr><td colspan="${visibleIndices.length + extraCols}" style="text-align:center;padding:40px;color:var(--text-muted)">No matching rows</td></tr>`;
-      } else {
-        tableBody.innerHTML = pageRows.map(row => {
-          const makeTd = (idx) => {
-            let val = String(row[idx] ?? '');
-            if (activeType && activeType.startsWith('statement')) {
-              if (idx === 3) val = val.replace(/\//g, '').trim();
-              if (idx === 4) { // Keep logic just in case, though hidden
-                const slashIdx = val.indexOf('/');
-                if (slashIdx !== -1) val = val.substring(slashIdx + 1).trim();
-              }
-            }
-            const cell = q && val.toLowerCase().includes(q)
-              ? val.replace(new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')})`, 'gi'), '<span class="highlight">$1</span>')
-              : escape(val);
-            return `<td><div class="cell-wrapper">${cell}</div></td>`;
-          };
-
-          let rowCells = [];
-          if (isMultiSearch) {
-            rowCells.push(makeTd(0));
-            rowCells.push(makeTd(3));
-            
-            const term = (row._matchedTerm || '').toUpperCase();
-            const color = row._notFound ? 'var(--accent-scrap)' : 'var(--accent-statement)';
-            rowCells.push(`<td><div class="cell-wrapper" style="font-weight:700;color:${color}">${escape(term)}</div></td>`);
-            
-            const note = (row._note || '').toUpperCase();
-            rowCells.push(`<td><div class="cell-wrapper" style="font-weight:700;color:var(--accent-deposit)">${escape(note)}</div></td>`);
-
-            visibleIndices.forEach(idx => {
-              if (idx !== 0 && idx !== 3) rowCells.push(makeTd(idx));
-            });
-          } else {
-            visibleIndices.forEach(idx => rowCells.push(makeTd(idx)));
-          }
-
-          const trStyle = row._notFound ? 'opacity:0.6; background:rgba(255,77,109,0.05)' : '';
-          return `<tr style="${trStyle}">${rowCells.join('')}</tr>`;
-        }).join('');
+      const headerKey = getHeaderKey();
+      if (_headerStale || headerKey !== _lastHeaderKey) {
+        renderTableHead(headers, visibleIndices, isMultiSearch);
+      } else if (activeType === 'deposit' || activeType === 'scrap') {
+        syncColumnFilterInputs();
       }
 
-      // Pagination info
+      renderTableBody(pageRows, visibleIndices, isMultiSearch, q);
+
       const from = filtered.length ? start + 1 : 0;
       const to   = Math.min(start + pageSize, filtered.length);
       pageInfo.textContent = `Showing ${from.toLocaleString()}–${to.toLocaleString()} of ${filtered.length.toLocaleString()}`;
 
-      // Page buttons
       buildPageButtons(current.currentPage, totalPages);
     }
 
@@ -1194,7 +1539,7 @@
         if (!disabled && page !== '…') {
           btn.addEventListener('click', () => {
             store[activeType].currentPage = page;
-            renderTable();
+            scheduleRender();
           });
         }
         return btn;
@@ -1230,6 +1575,10 @@
 
     function escape(str) {
       return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+    }
+
+    function sanitizeCopyText(value) {
+      return String(value ?? '').replace(/['"/]/g, '');
     }
 
     async function copyTextToClipboard(text) {
